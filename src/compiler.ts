@@ -522,9 +522,9 @@ export function locationText(location: ErrorLocation): string {
   return location.path + ":" + String(location.line) + ":" + String(location.column) + end;
 }
 
-// The checker's text without poc's position line: what cold equivalence
-// compares against the checker's CLI.
-const POSITION_LINE = /^At: .+:\d+:\d+(-\d+(:\d+)?)?$/;
+// The checker's text without position lines (poc's `At:` or upstream bend's
+// `-->` from #2208): what cold equivalence compares across both sides.
+const POSITION_LINE = /^(?:At: .+:\d+:\d+(-\d+(:\d+)?)?|--> .+:\d+:\d+)$/;
 export function withoutPosition(text: string): string {
   return text.split("\n").filter((line) => !POSITION_LINE.test(line)).join("\n");
 }

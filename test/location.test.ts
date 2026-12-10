@@ -33,4 +33,6 @@ test("cold equivalence drops only the position line", () => {
   const checker = "SOME PROOFS FAIL\nError:\n- message  : x\nLocation: f\n";
   expect(withoutPosition(checker + "At: src/M.bend:4:3-6\n")).toBe(checker);
   expect(withoutPosition(checker + "At: nowhere\n")).toBe(checker + "At: nowhere\n");
+  expect(withoutPosition(checker + "--> /tmp/src/M.bend:4:3\n")).toBe(checker);
+  expect(withoutPosition(checker + "--> nowhere\n")).toBe(checker + "--> nowhere\n");
 });
