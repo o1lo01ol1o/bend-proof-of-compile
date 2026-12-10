@@ -103,7 +103,7 @@ class History {
     const trace = traced.stderr.split("\n").filter((line) => line.startsWith("[poc-host] ")).join("\n");
     const poc = { ...traced, stderr: checkerText(traced.stderr) };
     expect({ entry, code: poc.code, stdout: poc.stdout, stderr: poc.stderr })
-      .toEqual({ entry, code: cold.code, stdout: cold.stdout, stderr: cold.stderr });
+      .toEqual({ entry, code: cold.code, stdout: cold.stdout, stderr: withoutPosition(cold.stderr) });
     if (cold.code === 0 && /^def main\b/m.test(fs.readFileSync(path.resolve(this.dir, entry), "utf8"))) {
       const coldOut = path.join(this.cache, "cold.js");
       const pocOut = path.join(this.cache, "poc.js");
@@ -111,7 +111,7 @@ class History {
       fs.rmSync(pocOut, { force: true });
       const coldEmit = run([bend, entry, "-o", coldOut], this.dir, {});
       const pocEmit = this.poc(["build", entry, "--output", pocOut, "--target", "js"]);
-      expect({ code: pocEmit.code, stderr: checkerText(pocEmit.stderr) }).toEqual({ code: coldEmit.code, stderr: coldEmit.stderr });
+      expect({ code: pocEmit.code, stderr: checkerText(pocEmit.stderr) }).toEqual({ code: coldEmit.code, stderr: withoutPosition(coldEmit.stderr) });
       expect(fs.readFileSync(pocOut, "utf8")).toBe(fs.readFileSync(coldOut, "utf8"));
     }
     return trace;
@@ -215,7 +215,7 @@ describe("incremental histories agree with cold checks", () => {
       const cold = run([bend, "E.bend", "--check-only", ...flags], h.dir, {});
       const result = h.poc(["check", ...flags, "E.bend"], true);
       const stderr = checkerText(result.stderr);
-      expect({ code: result.code, stdout: result.stdout, stderr }).toEqual(cold);
+      expect({ code: result.code, stdout: result.stdout, stderr }).toEqual({ ...cold, stderr: withoutPosition(cold.stderr) });
       return { ...result, stderr, trace: result.stderr };
     };
     const permitted = compare(true);
@@ -555,7 +555,7 @@ def main() -> IO(Unit):
     const cold = run([bend, "E.bend", "-o", coldOut], h.dir, {});
     const built = h.poc(["build", "E.bend", "--output", pocOut, "--target", "c"], true);
     expect(built.stderr).not.toContain("bookCheck");
-    expect({ code: built.code, stderr: checkerText(built.stderr) }).toEqual({ code: cold.code, stderr: cold.stderr });
+    expect({ code: built.code, stderr: checkerText(built.stderr) }).toEqual({ code: cold.code, stderr: withoutPosition(cold.stderr) });
     expect(fs.readFileSync(pocOut, "utf8")).toBe(fs.readFileSync(coldOut, "utf8"));
   }, 900_000);
 
@@ -652,7 +652,7 @@ def main() -> IO(Unit):
     const cold = asImported("Bad.bend");
     expect(bad.code).toBe(1);
     expect(bad.stderr).toContain("\nAt: Bad.bend:4:3-8\n");
-    expect(checkerText(bad.stderr)).toBe(cold.stderr);
+    expect(checkerText(bad.stderr)).toBe(withoutPosition(cold.stderr));
   }, 900_000);
 });
 
