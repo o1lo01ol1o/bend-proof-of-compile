@@ -5,6 +5,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { decodePack, encodePack, PACK_SCHEMA, pathReal, type PackBytes } from "./codec.ts";
+import {
+  decodeDirBundle,
+  encodeDirBundle,
+  isDirBundle,
+  removeDirGenerated,
+  writeDirBundle,
+} from "./dir-bundle.ts";
 import { unreachedReport } from "./unreached.ts";
 import {
   CAS_SCHEMA,
@@ -93,9 +100,10 @@ interface HostApi {
     seed: HeldState | undefined,
     stage: StateStage,
   ): Promise<{ readonly state: HeldState; readonly stage: StateStage; readonly verdict: Verdict }>;
-  outputPath(output: string): { readonly real: string; readonly directory: boolean };
-  artifactRestore(cache: string, key: string, output: string): readonly string[] | null;
-  outputRemove(output: string): void;
+  outputPath(output: string): { readonly real: string; readonly kind: "missing" | "file" | "directory" };
+  readIds(file: string): string;
+  artifactRestore(cache: string, key: string, output: string, target: Target): readonly string[] | null;
+  outputRemove(output: string, target: Target): void;
   artifactBuild(
     cache: string,
     key: string,
@@ -103,6 +111,7 @@ interface HostApi {
     target: Target,
     state: HeldState,
     reliant: readonly string[],
+    idsText?: string,
   ): void;
   stateUnreached(state: HeldState, steps: readonly LoadStep[], start: string, dir: string): string;
   rootsPut(cache: string, root: string, live: readonly string[]): void;
@@ -265,17 +274,29 @@ globalThis.POC_HOST = {
 
   outputPath(output) {
     const real = pathReal(output);
-    return { real, directory: fs.existsSync(real) && fs.statSync(real).isDirectory() };
+    if (!fs.existsSync(real)) {
+      return { real, kind: "missing" };
+    }
+    return { real, kind: fs.statSync(real).isDirectory() ? "directory" : "file" };
   },
 
-  artifactRestore(cache, key, output) {
+  readIds(file) {
+    return runtime.canonicalizeIds(fs.readFileSync(path.resolve(file), "utf8"));
+  },
+
+  artifactRestore(cache, key, output, target) {
     assertDigest(key);
     try {
       const artifact = readCasObject(cache, key, "artifact");
       if (artifact === null) {
         return null;
       }
-      atomicWrite(path.resolve(output), artifact.payload);
+      if (target === "c-dir") {
+        const files = decodeDirBundle(artifact.payload);
+        writeDirBundle(output, files);
+      } else {
+        atomicWrite(path.resolve(output), artifact.payload);
+      }
       return artifact.reliant;
     } catch (error) {
       quarantine(cache, key, error);
@@ -283,12 +304,24 @@ globalThis.POC_HOST = {
     }
   },
 
-  outputRemove(output) {
-    fs.rmSync(path.resolve(output), { force: true });
+  outputRemove(output, target) {
+    if (target === "c-dir") {
+      removeDirGenerated(output);
+    } else {
+      fs.rmSync(path.resolve(output), { force: true });
+    }
   },
 
-  artifactBuild(cache, key, output, target, state, reliant) {
+  artifactBuild(cache, key, output, target, state, reliant, idsText) {
     assertDigest(key);
+    if (target === "c-dir") {
+      const files = runtime.emitSplit(state.book, idsText);
+      const payload = encodeDirBundle(files);
+      const forbidden = new Set<string>([...state.seen.keys(), ...state.foreigns]);
+      putCasObjects([{ cache, key, payload, entry: { kind: "artifact", reliant } }]);
+      writeDirBundle(output, files, forbidden);
+      return;
+    }
     const source = runtime.emit(state.book, target);
     const payload = Buffer.from(source, "utf8");
     putCasObjects([{ cache, key, payload, entry: { kind: "artifact", reliant } }]);
@@ -328,6 +361,8 @@ globalThis.POC_HOST = {
         if (item.kind === "state") {
           const state = object as { readonly payload: Buffer; readonly elaboration: () => Buffer };
           decodePack(runtime, state.payload, state.elaboration).force();
+        } else if (isDirBundle(object.payload)) {
+          decodeDirBundle(object.payload);
         }
         valid += 1;
       } catch (error) {
