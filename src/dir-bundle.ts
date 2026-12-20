@@ -16,7 +16,7 @@ import * as path from "node:path";
 const MAGIC = Buffer.from("POCDIR01", "ascii");
 
 const GENERATED_FILE_RE =
-  /^(?:bend_rt\.[ch]|bend_tables\.c|bend_dev\.c|bend_ids\.json|m_[A-Za-z0-9_]+\.c)$/;
+  /^(?:bend_rt\.[ch]|bend_tables\.c|bend_entry\.c|bend_stat\.(?:c|bin)|bend_dev\.c|bend_ids\.json|m_[A-Za-z0-9_]+\.c)$/;
 
 function assertSafeFilename(name: string): void {
   if (
