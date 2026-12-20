@@ -18,7 +18,7 @@
       # whose segments start with a digit, every independent error of the
       # first failing file (book_check). Tracks the fork's main; flake.lock
       # holds the revision, and bend-categories follows this pin.
-      url = "github:o1lo01ol1o/bend/main";
+      url = "github:o1lo01ol1o/bend/feat/c-dir";
       flake = false;
     };
 
@@ -172,6 +172,7 @@
             nativeBuildInputs = [
               bend
               pkgs.bun
+              pkgs.clang
               pkgs.makeWrapper
             ];
 
