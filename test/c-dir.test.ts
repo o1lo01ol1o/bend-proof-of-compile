@@ -114,7 +114,7 @@ def calc_b(n: Nat) -> U32:
 import ./B.bend as B
 
 def main() -> IO(Unit):
-  IO.print(U32.show(B.calc_b(10n)))
+  IO.print(String.append("ans=", U32.show(B.calc_b(10n))))
 `,
       );
 
@@ -139,10 +139,14 @@ def main() -> IO(Unit):
       const coldBend = run([bend, "Main.bend", "--c-dir", "-o", bendDir], proj, env);
       expect(coldBend.code, coldBend.stderr).toBe(0);
       expect(fs.readdirSync(outDir).sort()).toEqual(fs.readdirSync(bendDir).sort());
+      expect(fs.existsSync(path.join(outDir, "bend_entry.c"))).toBe(true);
+      expect(fs.existsSync(path.join(outDir, "bend_stat.c"))).toBe(true);
+      expect(fs.existsSync(path.join(outDir, "bend_stat.bin"))).toBe(true);
       for (const file of fs.readdirSync(bendDir)) {
-        expect(fs.readFileSync(path.join(outDir, file), "utf8")).toBe(
-          fs.readFileSync(path.join(bendDir, file), "utf8"),
-        );
+        expect(
+          fs.readFileSync(path.join(outDir, file)).equals(fs.readFileSync(path.join(bendDir, file))),
+          `byte mismatch for ${file}`,
+        ).toBe(true);
       }
 
       // 3. Warm restore hits CAS and preserves mtime of byte-identical files
@@ -232,7 +236,7 @@ def calc_b(n: Nat) -> U32:
       expect(lr.code, lr.stderr).toBe(0);
       const exec = run([bin], proj, env);
       expect(exec.code).toBe(0);
-      expect(exec.stdout.trim()).toBe("120");
+      expect(exec.stdout.trim()).toBe("ans=120");
 
       // 7. Cache verify reports 0 quarantined, 0 untrusted
       const verified = poc(["cache", "verify"]);

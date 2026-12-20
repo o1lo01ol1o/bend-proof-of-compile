@@ -133,7 +133,7 @@ interface CompSplitModule {
   compile_book_split(
     book: BookLike,
     opts?: { readonly prevIds?: unknown },
-  ): { readonly files: ReadonlyMap<string, string> };
+  ): { readonly files: ReadonlyMap<string, string | Uint8Array> };
   parseSplitIds(raw: string): unknown;
   formatSplitIds(ids: unknown): string;
 }
@@ -226,7 +226,7 @@ export interface CompilerRuntime {
   // a restored definition's body is its stored elaboration, so nothing is
   // re-elaborated.
   emit(book: BookLike, target: "js" | "c"): string;
-  emitSplit(book: BookLike, prevIdsText?: string): ReadonlyMap<string, string>;
+  emitSplit(book: BookLike, prevIdsText?: string): ReadonlyMap<string, string | Uint8Array>;
   canonicalizeIds(raw: string): string;
   compileLibrary(book: BookLike, roots?: readonly string[]): string;
   formatError(error: unknown): string;
@@ -336,7 +336,10 @@ export async function loadCompiler(bend2Source: string): Promise<CompilerRuntime
     return CompSplit;
   };
 
-  const emitSplit = (book: BookLike, prevIdsText?: string): ReadonlyMap<string, string> => {
+  const emitSplit = (
+    book: BookLike,
+    prevIdsText?: string,
+  ): ReadonlyMap<string, string | Uint8Array> => {
     const split = requireSplit();
     try {
       const prevIds = prevIdsText === undefined ? undefined : split.parseSplitIds(prevIdsText);
