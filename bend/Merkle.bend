@@ -127,6 +127,22 @@ def Key.artifact(state: Digest, target: String, foreigns: Digest) -> Digest:
     Leaf{"digest", Digest.hex(foreigns)}
   })
 
+# A split-C directory artifact seeded by an explicit previous ID table folds
+# those exact bytes into the artifact key so CAS remains referentially
+# transparent.
+def Key.artifact_with_ids(
+  state: Digest,
+  +target: String,
+  foreigns: Digest,
+  ids: Digest
+) -> Digest:
+  Merkle.digest(Fork{
+    "compiled-artifact-ids",
+    target,
+    Leaf{"digest", Digest.hex(Key.artifact(state, target, foreigns))},
+    Leaf{"digest", Digest.hex(ids)}
+  })
+
 # Retention
 # ---------
 

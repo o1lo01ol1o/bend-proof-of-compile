@@ -28,10 +28,35 @@ def App.compiler_key(inputs: H.CompilerInputs) -> M.Digest:
         App.inputs("bend-hashes-files", hashes)
       )
 
+# Checked emission target. `--ids` carries the loaded UTF-8 text of the
+# explicit ID table (never an unread path) and exists only for `c-dir`.
+type Target is Data:
+  TargetJs{}
+  TargetC{}
+  TargetCDir{ids: Maybe<&2, String>}
+
 # What a build produces: the checker's verdict and report (`bend FILE
 # --check-only`), or also an artifact (`bend FILE -o OUTPUT`).
 type Emission is Data:
-  Emission{output: String, target: String}
+  Emission{output: String, target: Target}
+
+def App.target.name(target: Target) -> String:
+  match target:
+    case TargetJs{}:
+      "js"
+    case TargetC{}:
+      "c"
+    case TargetCDir{+unused_ids}:
+      "c-dir"
+
+def App.target.ids(target: Target) -> Maybe<&2, String>:
+  match target:
+    case TargetJs{}:
+      None{}
+    case TargetC{}:
+      None{}
+    case TargetCDir{ids}:
+      ids
 
 # What `poc unreached` asks: the defs the reach starts from, as their file
 # spells them (one, or a comma-separated list: a program's roots), and the
@@ -83,7 +108,7 @@ def App.output(+emission: Emission) -> String:
     case Emission{output, target}:
       output
 
-def App.target(+emission: Emission) -> String:
+def App.target(+emission: Emission) -> Target:
   match emission:
     case Emission{output, target}:
       target
@@ -360,16 +385,31 @@ def App.foreigns.go(files: List<&2, H.NamedBytes>, digest: M.Digest) -> M.Digest
         )
       )
 
+def App.artifact_key.target(
+  target: Target,
+  final: M.Digest,
+  foreigns: M.Digest
+) -> String:
+  match target:
+    case TargetJs{}:
+      M.Digest.hex(M.Key.artifact(final, "js", foreigns))
+    case TargetC{}:
+      M.Digest.hex(M.Key.artifact(final, "c", foreigns))
+    case TargetCDir{None{}}:
+      M.Digest.hex(M.Key.artifact(final, "c-dir", foreigns))
+    case TargetCDir{Some{ids_text}}:
+      M.Digest.hex(M.Key.artifact_with_ids(final, "c-dir", foreigns, M.Key.file_text(ids_text)))
+
 def App.artifact_key(
   +emission: Emission,
   +final: M.Digest,
   files: List<&2, H.NamedBytes>
 ) -> String:
-  M.Digest.hex(M.Key.artifact(
-    final,
+  App.artifact_key.target(
     App.target(emission),
+    final,
     App.foreigns.go(files, M.Sequence.empty("artifact-foreign-inputs"))
-  ))
+  )
 
 # Verdicts
 # --------
@@ -453,23 +493,66 @@ def App.output.reads(+output: String, reads: Bool) -> Maybe<&2, String>:
     case False{}:
       None{}
 
+type OutputKind is Data:
+  ExpectFile{}
+  ExpectDir{}
+
+def App.output.kind(target: Target) -> OutputKind:
+  match target:
+    case TargetJs{}:
+      ExpectFile{}
+    case TargetC{}:
+      ExpectFile{}
+    case TargetCDir{+unused_ids}:
+      ExpectDir{}
+
+def App.output.not_dir(+output: String) -> Maybe<&2, String>:
+  Some{String.concat(
+    "bend: -o " <> output <> " is a file, not a directory" <> Nil{}
+  )}
+
+def App.output.check_path(
+  +output: String,
+  +real: String,
+  +order: H.LoadOrder,
+  +files: List<&2, H.NamedBytes>
+) -> Maybe<&2, String>:
+  App.output.reads(
+    output,
+    Bool.or(
+      App.loaded(real, App.order.entry(order) <> App.order.imports(order)),
+      App.named(real, files)
+    )
+  )
+
+def App.output.rule.at(
+  kind: OutputKind,
+  +output: String,
+  +order: H.LoadOrder,
+  +files: List<&2, H.NamedBytes>,
+  path: H.OutputPath
+) -> Maybe<&2, String>:
+  match kind path:
+    case ExpectDir{} H.OutputFile{+unused_real}:
+      App.output.not_dir(output)
+    case ExpectDir{} H.OutputDirectory{+unused_real}:
+      None{}
+    case ExpectDir{} H.OutputMissing{+real}:
+      App.output.check_path(output, real, order, files)
+    case ExpectFile{} H.OutputDirectory{+unused_real}:
+      App.output.refused(output)
+    case ExpectFile{} H.OutputFile{+real}:
+      App.output.check_path(output, real, order, files)
+    case ExpectFile{} H.OutputMissing{+real}:
+      App.output.check_path(output, real, order, files)
+
 def App.output.rule(
   +emission: Emission,
   +order: H.LoadOrder,
   +files: List<&2, H.NamedBytes>,
   path: H.OutputPath
 ) -> Maybe<&2, String>:
-  match path:
-    case H.OutputDirectory{real}:
-      App.output.refused(App.output(emission))
-    case H.OutputFile{+real}:
-      App.output.reads(
-        App.output(emission),
-        Bool.or(
-          App.loaded(real, App.order.entry(order) <> App.order.imports(order)),
-          App.named(real, files)
-        )
-      )
+  App.output.rule.at(App.output.kind(App.target(emission)), App.output(emission), order, files, path)
 
 # Stability: the load order, walked again after the work, must be the one
 # the keys were computed from. The observations are compared directly (the
@@ -568,7 +651,7 @@ def App.purpose(mode: Mode) -> String:
     case CheckingUnsafe{}:
       "check"
     case Emitting{Emission{output, target}}:
-      target
+      App.target.name(target)
     case Reaching{reach}:
       "check"
 
@@ -643,9 +726,10 @@ def App.emit.refused(
           App.cache(build),
           artifact,
           App.output(emission),
-          App.target(emission),
+          App.target.name(App.target(emission)),
           state,
-          reliant
+          reliant,
+          App.target.ids(App.target(emission))
         )
         App.artifact_built(result)
 
@@ -1017,13 +1101,14 @@ def App.state_get(
 # An artifact restored: stable, then the build's report is noted again.
 def App.restored.stable(
   +output: String,
+  +target: String,
   reliant: List<&2, String>,
   unstable: Maybe<&2, String>
 ) -> IO(Unit):
   match unstable:
     case Some{error}:
       do IO<Unit>:
-        H.Host.output_remove(output)
+        H.Host.output_remove(output, target)
         App.fail(String.append(error, "; output was removed"))
     case None{}:
       App.success("restored artifact from cache")
@@ -1042,7 +1127,12 @@ def App.artifact_restored(
     case Done{Some{reliant}}:
       do IO<Unit>:
         walked : Result<&2, &2, String, H.LoadOrder> <- App.walk(build)
-        App.restored.stable(App.output(emission), reliant, App.stable(order, walked))
+        App.restored.stable(
+          App.output(emission),
+          App.target.name(App.target(emission)),
+          reliant,
+          App.stable(order, walked)
+        )
     case Done{None{}}:
       App.state_get(build, order, latest, final)
 
@@ -1064,7 +1154,8 @@ def App.final.refused(
         restored : Result<&2, &2, String, Maybe<&2, List<&2, String>>> <- H.Host.artifact_restore(
           App.cache(build),
           artifact,
-          App.output(emission)
+          App.output(emission),
+          App.target.name(App.target(emission))
         )
         App.artifact_restored(build, emission, order, latest, final, restored)
 
@@ -1243,22 +1334,67 @@ def Cli.gc(+cache: String) -> IO(Unit):
     live : Result<&2, &2, String, List<&2, String>> <- H.Host.roots_live(cache)
     Cli.gc.live(cache, live)
 
+type BuildTarget is Data:
+  BuildJs{}
+  BuildC{}
+  BuildCDir{}
+
+def Cli.build.ids_loaded(
+  +entry: String,
+  +cache: String,
+  +output: String,
+  loaded: Result<&2, &2, String, String>
+) -> IO(Unit):
+  match loaded:
+    case Fail{error}:
+      App.fail(error)
+    case Done{ids_text}:
+      App.build(entry, H.AsEntry{}, cache, Emitting{Emission{output, TargetCDir{Some{ids_text}}}})
+
+def Cli.build.finish(
+  +entry: String,
+  +cache: String,
+  +output: String,
+  target: BuildTarget,
+  ids: Maybe<&2, String>
+) -> IO(Unit):
+  match target ids:
+    case BuildJs{} None{}:
+      App.build(entry, H.AsEntry{}, cache, Emitting{Emission{output, TargetJs{}}})
+    case BuildC{} None{}:
+      App.build(entry, H.AsEntry{}, cache, Emitting{Emission{output, TargetC{}}})
+    case BuildCDir{} None{}:
+      App.build(entry, H.AsEntry{}, cache, Emitting{Emission{output, TargetCDir{None{}}}})
+    case BuildCDir{} Some{ids_path}:
+      do IO<Unit>:
+        loaded : Result<&2, &2, String, String> <- H.Host.read_ids(ids_path)
+        Cli.build.ids_loaded(entry, cache, output, loaded)
+    case BuildJs{} Some{+unused_path}:
+      App.fail("--ids is only valid with --target c-dir")
+    case BuildC{} Some{+unused_path}:
+      App.fail("--ids is only valid with --target c-dir")
+
 def Cli.build.options(
   args: List<&1, String>,
   +entry: String,
   +cache: String,
   +output: String,
-  +target: String
+  +target: BuildTarget,
+  +ids: Maybe<&2, String>
 ) -> IO(Unit):
   match args:
     case Nil{}:
-      App.build(entry, H.AsEntry{}, cache, Emitting{Emission{output, target}})
+      Cli.build.finish(entry, cache, output, target, ids)
     case "--output" <> value <> rest:
-      Cli.build.options(rest, entry, cache, value, target)
+      Cli.build.options(rest, entry, cache, value, target, ids)
     case "--target" <> "js" <> rest:
-      Cli.build.options(rest, entry, cache, output, "js")
+      Cli.build.options(rest, entry, cache, output, BuildJs{}, ids)
     case "--target" <> "c" <> rest:
-      Cli.build.options(rest, entry, cache, output, "c")
+      Cli.build.options(rest, entry, cache, output, BuildC{}, ids)
+    case "--target" <> "c-dir" <> rest:
+      Cli.build.options(rest, entry, cache, output, BuildCDir{}, ids)
+    case "--ids" <> value <> rest:
+      Cli.build.options(rest, entry, cache, output, target, Some{value})
     case value <> rest:
       App.fail(String.append("unknown or incomplete build option: ", value))
 
@@ -1283,7 +1419,7 @@ def Cli.run(args: List<&1, String>, +cache: String) -> IO(Unit):
     case "plan" <> entry <> Nil{}:
       App.plan(entry, H.AsEntry{})
     case "build" <> entry <> rest:
-      Cli.build.options(rest, entry, cache, "out.js", "js")
+      Cli.build.options(rest, entry, cache, "out.js", BuildJs{}, None{})
     case "cache" <> "status" <> Nil{}:
       Cli.status(cache)
     case "cache" <> "verify" <> Nil{}:
@@ -1292,7 +1428,7 @@ def Cli.run(args: List<&1, String>, +cache: String) -> IO(Unit):
       Cli.gc(cache)
     case _:
       App.fail(
-        "usage: poc check [--module] [--allow-unsafe] FILE | poc unreached [--module] FILE DEF[,DEF...] DIR | poc plan [--module] FILE | poc build ENTRY [--target js|c] [--output FILE] | poc cache status|verify|gc"
+        "usage: poc check [--module] [--allow-unsafe] FILE | poc unreached [--module] FILE DEF[,DEF...] DIR | poc plan [--module] FILE | poc build ENTRY [--target js|c|c-dir] [--output PATH] [--ids FILE] | poc cache status|verify|gc"
       )
 
 def Cli.cached(args: List<&1, String>, cache: Result<&2, &2, String, String>) -> IO(Unit):

@@ -155,10 +155,18 @@ def Host.book_check(
 
 # The output path as the checker's CLI resolves it (realpath when it exists).
 type OutputPath is Data:
+  OutputMissing{real: String}
   OutputFile{real: String}
   OutputDirectory{real: String}
 
 def Host.output_path(output: String) -> IO(Result<&2, &2, String, OutputPath>):
+  import "../foreign/host.c"
+  import "../foreign/host.js"
+
+# Reads, parses, and canonicalizes an explicit --ids table at the boundary so
+# malformed tables fail before typechecking and whitespace-equivalent tables
+# fold to the exact same Merkle key.
+def Host.read_ids(path: String) -> IO(Result<&2, &2, String, String>):
   import "../foreign/host.c"
   import "../foreign/host.js"
 
@@ -167,12 +175,13 @@ def Host.output_path(output: String) -> IO(Result<&2, &2, String, OutputPath>):
 def Host.artifact_restore(
   cache: String,
   key: String,
-  output: String
+  output: String,
+  target: String
 ) -> IO(Result<&2, &2, String, Maybe<&2, List<&2, String>>>):
   import "../foreign/host.c"
   import "../foreign/host.js"
 
-def Host.output_remove(output: String) -> IO(Unit):
+def Host.output_remove(output: String, target: String) -> IO(Unit):
   import "../foreign/host.c"
   import "../foreign/host.js"
 
@@ -185,7 +194,8 @@ def Host.artifact_build(
   output: String,
   target: String,
   state: Checkpoint,
-  reliant: List<&2, String>
+  reliant: List<&2, String>,
+  ids: Maybe<&2, String>
 ) -> IO(Result<&2, &2, String, Unit>):
   import "../foreign/host.c"
   import "../foreign/host.js"

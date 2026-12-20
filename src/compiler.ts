@@ -129,6 +129,15 @@ interface CompModule {
   io_type(book: BookLike): HigherTerm | null;
 }
 
+interface CompSplitModule {
+  compile_book_split(
+    book: BookLike,
+    opts?: { readonly prevIds?: unknown },
+  ): { readonly files: ReadonlyMap<string, string> };
+  parseSplitIds(raw: string): unknown;
+  formatSplitIds(ids: unknown): string;
+}
+
 // One file of the checker's load order: its realpath, its namespace, and the
 // text the checker parses.
 export interface LoadStep {
@@ -155,7 +164,7 @@ export interface LateFill {
   readonly flags: readonly FillFlag[];
 }
 
-export type Target = "js" | "c";
+export type Target = "js" | "c" | "c-dir";
 
 export type Role = "entry" | "module";
 
@@ -216,7 +225,9 @@ export interface CompilerRuntime {
   // The artifact of a state, checked in this process or restored from packs:
   // a restored definition's body is its stored elaboration, so nothing is
   // re-elaborated.
-  emit(book: BookLike, target: Target): string;
+  emit(book: BookLike, target: "js" | "c"): string;
+  emitSplit(book: BookLike, prevIdsText?: string): ReadonlyMap<string, string>;
+  canonicalizeIds(raw: string): string;
   compileLibrary(book: BookLike, roots?: readonly string[]): string;
   formatError(error: unknown): string;
 }
@@ -226,14 +237,19 @@ export async function loadCompiler(bend2Source: string): Promise<CompilerRuntime
   const bendPath = path.join(source, "bend.ts");
   const mainPath = path.join(source, "main.ts");
   const compPath = path.join(source, "comp.ts");
+  const compSplitPath = path.join(source, "comp_split.ts");
 
   let Bend: BendModule;
   let Main: MainModule;
   let Comp: CompModule;
+  let CompSplit: CompSplitModule | undefined;
   try {
     Bend = (await import(pathToFileURL(bendPath).href)) as BendModule;
     Main = (await import(pathToFileURL(mainPath).href)) as MainModule;
     Comp = (await import(pathToFileURL(compPath).href)) as CompModule;
+    if (fs.existsSync(compSplitPath)) {
+      CompSplit = (await import(pathToFileURL(compSplitPath).href)) as CompSplitModule;
+    }
   } catch (cause) {
     throw new PocError(
       "COMPILER_API",
@@ -296,12 +312,43 @@ export async function loadCompiler(bend2Source: string): Promise<CompilerRuntime
       : new PocError("COMPILER_REJECTED", message, { ...details, location: locations[0], locations }, { cause });
   };
 
-  const emit = (book: BookLike, target: Target): string => {
+  const emit = (book: BookLike, target: "js" | "c"): string => {
     try {
       return target === "js" ? Comp.js_book(book) : Comp.compile_book(book);
     } catch (cause) {
       throw rejected(cause, { target });
     }
+  };
+
+  const requireSplit = (): CompSplitModule => {
+    if (
+      CompSplit === undefined ||
+      typeof CompSplit.compile_book_split !== "function" ||
+      typeof CompSplit.parseSplitIds !== "function" ||
+      typeof CompSplit.formatSplitIds !== "function"
+    ) {
+      throw new PocError(
+        "COMPILER_API",
+        "the pinned Bend compiler does not support --target c-dir (missing comp_split.ts)",
+        { bend2Source: source },
+      );
+    }
+    return CompSplit;
+  };
+
+  const emitSplit = (book: BookLike, prevIdsText?: string): ReadonlyMap<string, string> => {
+    const split = requireSplit();
+    try {
+      const prevIds = prevIdsText === undefined ? undefined : split.parseSplitIds(prevIdsText);
+      return split.compile_book_split(book, { prevIds }).files;
+    } catch (cause) {
+      throw rejected(cause, { target: "c-dir" });
+    }
+  };
+
+  const canonicalizeIds = (raw: string): string => {
+    const split = requireSplit();
+    return split.formatSplitIds(split.parseSplitIds(raw));
   };
 
   // Bend owns verdict policy and rendering; the codec supplies only the
@@ -444,6 +491,12 @@ export async function loadCompiler(bend2Source: string): Promise<CompilerRuntime
     },
     emit(book, target) {
       return emit(Main.book_flat(book), target);
+    },
+    emitSplit(book, prevIdsText) {
+      return emitSplit(Main.book_flat(book), prevIdsText);
+    },
+    canonicalizeIds(raw) {
+      return canonicalizeIds(raw);
     },
     compileLibrary(book, roots) {
       try {

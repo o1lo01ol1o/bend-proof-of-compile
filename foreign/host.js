@@ -215,27 +215,43 @@ function host_output_path(output) {
   return poc_try(() => {
     const observed = poc_host().outputPath(output);
     return {
-      $: observed.directory ? CID(OutputDirectory) : CID(OutputFile),
+      $: observed.kind === "directory"
+        ? CID(OutputDirectory)
+        : observed.kind === "file"
+          ? CID(OutputFile)
+          : CID(OutputMissing),
       real: observed.real,
     };
   });
 }
 
-function host_artifact_restore(cache, key, output) {
+function host_read_ids(file) {
+  return poc_try(() => poc_host().readIds(file));
+}
+
+function host_artifact_restore(cache, key, output, target) {
   return poc_try(() => poc_maybe(
-    poc_host().artifactRestore(cache, key, output),
+    poc_host().artifactRestore(cache, key, output, target),
     (reliant) => poc_list(reliant, (name) => name),
   ));
 }
 
-function host_output_remove(output) {
-  poc_host().outputRemove(output);
+function host_output_remove(output, target) {
+  poc_host().outputRemove(output, target);
   return { $: CID(Unit) };
 }
 
-function host_artifact_build(cache, key, output, target, state, reliant) {
+function host_artifact_build(cache, key, output, target, state, reliant, ids) {
   return poc_try(() => {
-    poc_host().artifactBuild(cache, key, output, target, state.token, poc_list_to_array(reliant));
+    poc_host().artifactBuild(
+      cache,
+      key,
+      output,
+      target,
+      state.token,
+      poc_list_to_array(reliant),
+      ids.$ === CID(Some) ? ids.value : undefined,
+    );
     return { $: CID(Unit) };
   });
 }
@@ -285,6 +301,7 @@ io_eff(CID(Host.stage_commit), host_stage_commit);
 io_eff(CID(Host.stage_abort), host_stage_abort);
 io_eff(CID(Host.book_check), host_book_check);
 io_eff(CID(Host.output_path), host_output_path);
+io_eff(CID(Host.read_ids), host_read_ids);
 io_eff(CID(Host.artifact_restore), host_artifact_restore);
 io_eff(CID(Host.output_remove), host_output_remove);
 io_eff(CID(Host.state_unreached), host_state_unreached);
