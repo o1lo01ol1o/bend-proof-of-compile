@@ -154,12 +154,13 @@ export function referencesOf(runtime: CompilerRuntime, tld: TopLevelLike): reado
   const out = new Set<string>();
   const seen = new Set<object>();
   if (tld.$ === "ADT") {
-    termRefs(runtime.Bend.term_lower(tld.T), out, seen);
+    const low = new Map<HigherTerm, PlainTerm[]>();
+    termRefs(runtime.Bend.term_lower(tld.T, 0, low), out, seen);
     for (const constructor of tld.c) {
-      termRefs(runtime.Bend.term_lower(constructor.T), out, seen);
+      termRefs(runtime.Bend.term_lower(constructor.T, 0, low), out, seen);
     }
   } else {
-    termRefs(runtime.Bend.term_lower(tld.T), out, seen);
+    termRefs(runtime.Bend.term_lower(tld.T, 0, new Map()), out, seen);
     termRefs(tld.e, out, seen);
   }
   return [...out].sort();
@@ -625,7 +626,7 @@ function encodeTopLevel(
   roots: Array<readonly [string, number]>,
 ): WireTopLevel {
   const r = referencesOf(runtime, tld);
-  const lower = (term: HigherTerm): PlainTerm => runtime.Bend.term_lower(term);
+  const lower = (term: HigherTerm): PlainTerm => runtime.Bend.term_lower(term, 0, new Map());
   if (tld.$ === "ADT") {
     return {
       $: "ADT",

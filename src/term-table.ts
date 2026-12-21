@@ -32,7 +32,7 @@
 
 // The kernel functions the table calls; it mirrors none of them.
 export interface TermKernel {
-  term_lower(term: unknown, depth?: number): unknown;
+  term_lower(term: unknown, depth?: number, low?: Map<unknown, unknown[]>): unknown;
   term_higher(term: unknown, env?: unknown): unknown;
   Var(k: string, i: number, s?: unknown, v?: unknown): unknown;
   list_set(list: unknown, key: number, value: unknown): unknown;
@@ -106,8 +106,9 @@ export class TermTable {
   // A cell's value lowered at a depth, once: the checker shares values among
   // cells (one module: 3.9 M cells, 2.0 M values).
   private readonly lowered = new WeakMap<object, Map<number, number>>();
-  // A cell inside a lowered term, by identity: the kernel shares them.
-  private readonly cells = new WeakMap<object, number>();
+  // Lowered term objects (including cells) share DAG structure when lowered
+  // with memoization (`term_lower(_, _, new Map())`), so visit each once.
+  private readonly loweredNodes = new WeakMap<object, number>();
 
   constructor(private readonly kernel: TermKernel) {}
 
@@ -135,7 +136,7 @@ export class TermTable {
     }
     let id = byDepth.get(depth);
     if (id === undefined) {
-      const low = this.kernel.term_lower(value, depth);
+      const low = this.kernel.term_lower(value, depth, new Map());
       if (!isObject(low)) {
         throw new Error("a cell's value lowered to a non-term");
       }
@@ -182,7 +183,9 @@ export class TermTable {
             results.push(this.intern(JSON.stringify({ $: "Var", k: record.k, i: record.i, L: this.cellValue(record.v as object, at) })));
             return;
           }
-          const known = this.cells.get(node);
+        }
+        if (!body) {
+          const known = this.loweredNodes.get(node);
           if (known !== undefined) {
             results.push(known);
             return;
@@ -232,8 +235,8 @@ export class TermTable {
       }
       results.length = frame.mark;
       const id = this.intern(JSON.stringify(out));
-      if (!body && !Array.isArray(value) && isCell(value as Node)) {
-        this.cells.set(value, id);
+      if (!body && !Array.isArray(value)) {
+        this.loweredNodes.set(value, id);
       }
       results.push(id);
     }

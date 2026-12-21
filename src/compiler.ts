@@ -89,7 +89,7 @@ interface BendModule {
     on?: LoadHook,
   ): Promise<number>;
   book_valid(book: BookLike, done: number): void;
-  term_lower(term: HigherTerm, depth?: number): PlainTerm;
+  term_lower(term: HigherTerm, depth?: number, low?: Map<HigherTerm, PlainTerm[]>): PlainTerm;
   term_higher(term: PlainTerm, env?: unknown): HigherTerm;
   Var(k: string, i: number, s?: unknown, v?: unknown): unknown;
   list_set(list: unknown, key: number, value: unknown): unknown;
