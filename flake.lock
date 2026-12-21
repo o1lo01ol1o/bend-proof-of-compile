@@ -20,11 +20,11 @@
     "bend-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1797796704,
-        "narHash": "sha256-meu9ohAyjuvSyidyGW1Xc2HeGhFECfHCbw7smuHY2Fk=",
+        "lastModified": 1797852682,
+        "narHash": "sha256-9kr2waFY5cVmI701p4LOc3pgzTkoupNYRfud/Z4L8sc=",
         "owner": "o1lo01ol1o",
         "repo": "bend",
-        "rev": "4b171de95d0d551a621b8ad27f955ec7f30a286a",
+        "rev": "a5a75fd5e4d7c40dc4765f489940fc3277548ada",
         "type": "github"
       },
       "original": {
