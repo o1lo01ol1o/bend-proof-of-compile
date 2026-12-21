@@ -106,6 +106,21 @@ describe("stored bodies", () => {
     expect(cells).toBeGreaterThan(0);
     expect(table.nodes.length).toBeLessThan(cells * 8);
   });
+
+  test("the table preserves DAG sharing when lowering and storing a deep shared cell", () => {
+    let dag: unknown = { $: "Ref", k: "Nat" };
+    for (let i = 0; i < 30; i += 1) {
+      dag = { $: "App", f: dag, x: dag };
+    }
+    const table = new TermTable(Bend);
+    const root = table.body({ $: "Var", k: "_", i: -1, v: dag });
+    expect(table.nodes.length).toBeLessThan(40);
+    const entry = table.nodes[root] as { L?: number };
+    expect(typeof entry.L).toBe("number");
+    const restored = roundTrip(table).term(entry.L as number) as { $: string; f?: unknown; x?: unknown };
+    expect(restored.$).toBe("App");
+    expect(restored.f).toBe(restored.x);
+  });
 });
 
 // Through real packs: a state restored from the packs a check sealed compiles
